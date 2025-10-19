@@ -14,7 +14,7 @@ struct lox_value {
   uint64_t meta; // [flages (56) | len(4) | tag(4)]
   uint64_t payload; // raw: int64, double bits, ptr, up to 8 inline bytes
   /*
-   * In right environment and conditions I expect lox_value128 to be:
+   * In right environment and conditions I expect lox_value to be:
    * Size: 16 bytes
    * Alignment: 8 bytes
    * i will add a static_assert somewhere
@@ -52,15 +52,15 @@ struct lox_value {
   }
 
   // Factories
-  FORCE_INLINE static lox_value128 makeInt(int64_t x) {
-    lox_value128 v;
+  FORCE_INLINE static lox_value makeInt(int64_t x) {
+    lox_value v;
     v.meta = make_meta_taglen(t_int, 0);
     v.payload = static_cast<uint64_t>(x);
     return v;
   }
 
-  FORCE_INLINE static lox_value128 makeDouble(double d) {
-    lox_value128 v;
+  FORCE_INLINE static lox_value makeDouble(double d) {
+    lox_value v;
     v.meta = make_meta_taglen(t_double, 0);
     uint64_t bits;
     static_assert(sizeof(double) == sizeof(uint64_t));
@@ -69,15 +69,15 @@ struct lox_value {
     return v;
   }
 
-  FORCE_INLINE static lox_value128 makeBool(bool b) {
-    lox_value128 v;
+  FORCE_INLINE static lox_value makeBool(bool b) {
+    lox_value v;
     v.meta = make_meta_taglen(t_bool, 0);
     v.payload = b ? 1ull : 0ull;
     return v;
   }
 
-  FORCE_INLINE static lox_value128 makeNil() {
-    lox_value128 v;
+  FORCE_INLINE static lox_value makeNil() {
+    lox_value v;
     v.meta = make_meta_taglen(t_nil, 0);
     v.payload = 0;
     return v;
@@ -85,17 +85,17 @@ struct lox_value {
 
   // Oh no template!
   template <typename T> requires std::is_pointer_v<T*>
-  FORCE_INLINE static lox_value128 makeObj(T* ptr) {
+  FORCE_INLINE static lox_value makeObj(T* ptr) {
     // redundancy but won't hurt XD
     static_assert(std::is_pointer_v<T*>, "makeObj expects pointer type");
-    lox_value128 v;
+    lox_value v;
     v.meta = make_meta_taglen(t_obj, 0);
     // I think I am playing with fire (single bit flip, and we will use payload as ptr!)
     v.payload = reinterpret_cast<uint64_t>(ptr);
     return v;
   }
 
-  FORCE_INLINE static lox_value128 makeStr(const char* bytes, uint8_t len) {
+  FORCE_INLINE static lox_value makeStr(const char* bytes, uint8_t len) {
     assert(len >= 1 && len <= 8);
     /* if you ask why len >= 1 and not allow 0 as length
      * my response will be I am not sure if you can call memcpy with 0 and i don't want a branch (len==0) in this part of code
@@ -104,7 +104,7 @@ struct lox_value {
      * I will go search that and make the necessary changement (i also want 0 length strings)
      * so we can support "" + 5 = "5"; because now "" is transformed to nil which make "" + 5 = nil + 5 = 5
      */
-    lox_value128 v;
+    lox_value v;
     v.meta = make_meta_taglen(t_str, len); // i almost forget to pass len hhh
     // zero payload then copy len bytes
     uint64_t tmp = 0;
@@ -148,7 +148,7 @@ struct lox_value {
   }
 
   // Branchless-like equality (sounds amazing hhh)
-  FORCE_INLINE bool equals(const lox_value128& o) const {
+  FORCE_INLINE bool equals(const lox_value& o) const {
     uint64_t a_meta = meta & meta_content_mask;
     uint64_t b_meta = o.meta & meta_content_mask;
     return (a_meta == b_meta) & (payload == o.payload);
@@ -225,5 +225,5 @@ struct lox_value {
 
 // Safety checks
 static_assert(sizeof(uint64_t) == 8, "Expect 64-bit integer uint64_t"); // maybe we are on a 32-bit machine
-static_assert(sizeof(lox_value128) == 16, "sizeof lox_value128 must be 16-bytes");
-static_assert(alignof(lox_value128) == 8, "alignof lox_value128 must be 8-bytes");
+static_assert(sizeof(lox_value) == 16, "sizeof lox_value must be 16-bytes");
+static_assert(alignof(lox_value) == 8, "alignof lox_value must be 8-bytes");
