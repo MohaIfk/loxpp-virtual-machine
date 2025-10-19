@@ -145,7 +145,7 @@ struct lox_value {
   FORCE_INLINE uint8_t asStr(char out[8]) const {
     const uint8_t l = len();
     assert(l >= 1 && l <= 8);
-    std::memcpy(out, &payload, sizeof(l)); // copy exactly l bytes;
+    std::memcpy(out, &payload, l); // copy exactly l bytes;
     return l;
   }
 
