@@ -1,5 +1,7 @@
 #pragma once
 #include <cassert>
+#include <cstring>
+#include <type_traits>
 #include "common.h"
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -143,7 +145,7 @@ struct lox_value {
   FORCE_INLINE uint8_t asStr(char out[8]) const {
     const uint8_t l = len();
     assert(l >= 1 && l <= 8);
-    std::memcpy(out, &l, sizeof(l)); // copy exactly l bytes;
+    std::memcpy(out, &payload, sizeof(l)); // copy exactly l bytes;
     return l;
   }
 
