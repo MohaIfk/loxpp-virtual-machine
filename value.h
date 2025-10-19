@@ -45,8 +45,9 @@ struct lox_value {
   static constexpr uint64_t t_bool = 0x2;
   static constexpr uint64_t t_nil = 0x3;
   static constexpr uint64_t t_obj = 0x4; // pointer to heap object TODO: implement basic object for string and array objects
-  static constexpr uint64_t t_str = 0x5; // inline 1..8 bytes (if the string is 8 bytes long or less we store it derictly in the payload for fast operation
-  // we have 4 bits for tag which means 16 different types we used 6 we can implement others if we need but i think we will only need those :>
+  static constexpr uint64_t t_str_inline = 0x5; // inline 1..8 bytes (if the string is 8 bytes long or less we store it derictly in the payload for fast operation
+  static constexpr uint64_t t_undef = 0xF; // Undefined/Error state
+  // we have 4 bits for tag which means 16 different types we used 7 we can implement others if we need but i think we will only need those :>
 
   // Helper to build meta field
   FORCE_INLINE static uint64_t make_meta_taglen(uint64_t tag, uint64_t len = 0) {
@@ -55,14 +56,14 @@ struct lox_value {
 
   // Factories
   FORCE_INLINE static lox_value makeInt(int64_t x) {
-    lox_value v;
+    lox_value v{};
     v.meta = make_meta_taglen(t_int, 0);
     v.payload = static_cast<uint64_t>(x);
     return v;
   }
 
   FORCE_INLINE static lox_value makeDouble(double d) {
-    lox_value v;
+    lox_value v{};
     v.meta = make_meta_taglen(t_double, 0);
     uint64_t bits;
     static_assert(sizeof(double) == sizeof(uint64_t));
@@ -72,17 +73,29 @@ struct lox_value {
   }
 
   FORCE_INLINE static lox_value makeBool(bool b) {
-    lox_value v;
+    lox_value v{};
     v.meta = make_meta_taglen(t_bool, 0);
     v.payload = b ? 1ull : 0ull;
     return v;
   }
 
   FORCE_INLINE static lox_value makeNil() {
-    lox_value v;
+    lox_value v{};
     v.meta = make_meta_taglen(t_nil, 0);
     v.payload = 0;
     return v;
+  }
+
+  FORCE_INLINE static lox_value makeUndef() {
+    lox_value v{};
+    v.meta = make_meta_taglen(t_undef, 0);
+    v.payload = 0;
+    return v;
+  }
+
+  FORCE_INLINE static lox_value Undefined() {
+    // This will be optimized to a constant
+    return makeUndef();
   }
 
   // Oh no template!
@@ -90,7 +103,7 @@ struct lox_value {
   FORCE_INLINE static lox_value makeObj(T* ptr) {
     // redundancy but won't hurt XD
     static_assert(std::is_pointer_v<T*>, "makeObj expects pointer type");
-    lox_value v;
+    lox_value v{};
     v.meta = make_meta_taglen(t_obj, 0);
     // I think I am playing with fire (single bit flip, and we will use payload as ptr!)
     v.payload = reinterpret_cast<uint64_t>(ptr);
@@ -98,45 +111,44 @@ struct lox_value {
   }
 
   FORCE_INLINE static lox_value makeStr(const char* bytes, uint8_t len) {
-    assert(len >= 1 && len <= 8);
-    /* if you ask why len >= 1 and not allow 0 as length
-     * my response will be I am not sure if you can call memcpy with 0 and i don't want a branch (len==0) in this part of code
-     * also if you can push null strings so you can make the bytes nullptr is it safe to call
-     * memcpy(&tmp, nullptr, 0);
-     * I will go search that and make the necessary changement (i also want 0 length strings)
-     * so we can support "" + 5 = "5"; because now "" is transformed to nil which make "" + 5 = nil + 5 = 5
-     */
-    lox_value v;
-    v.meta = make_meta_taglen(t_str, len); // i almost forget to pass len hhh
+    assert(len <= 8); // allow len == 0 for empty string
+    // nullptr is not allowed in bytes, the behavior of memcpy(&tmp, nullptr, 0ull); is not well-defined
+    // I won't add checks for that and i will make it the called responsibility
+    lox_value v{};
+    v.meta = make_meta_taglen(t_str_inline, len);
     // zero payload then copy len bytes
     uint64_t tmp = 0;
-    std::memcpy(&tmp, bytes, len); // safe: copies only len bytes, rest zero
+    std::memcpy(&tmp, bytes, len);
     v.payload = tmp;
     return v;
   }
 
   // Accessors
-  FORCE_INLINE uint64_t tag() const { return meta & tag_mask; }
-  FORCE_INLINE uint8_t len() const { return static_cast<uint8_t>((meta & len_mask) >> len_shift); }
+  [[nodiscard]] FORCE_INLINE uint64_t tag() const { return meta & tag_mask; }
+  [[nodiscard]] FORCE_INLINE uint8_t len() const { return static_cast<uint8_t>((meta & len_mask) >> len_shift); }
 
-  FORCE_INLINE bool isInt() const { return tag() == t_int; }
-  FORCE_INLINE bool isNumber() const { return tag() == t_int || tag() == t_double || tag() == t_bool; } // if we want implicit casting :X, I don't know if we can make nil convert to 0
-  FORCE_INLINE bool isDouble() const { return tag() == t_double; }
-  FORCE_INLINE bool isBool() const { return tag() == t_bool; }
-  FORCE_INLINE bool isNil() const { return tag() == t_nil; }
-  FORCE_INLINE bool isObj() const { return tag() == t_obj; }
-  FORCE_INLINE bool isStr() const { return tag() == t_str; }
+  [[nodiscard]] FORCE_INLINE bool isInt() const { return tag() == t_int; }
+  [[nodiscard]] FORCE_INLINE bool isDouble() const { return tag() == t_double; }
+  [[nodiscard]] FORCE_INLINE bool isNumber() const { return tag() == t_int || tag() == t_double; }
+  [[nodiscard]] FORCE_INLINE bool isBool() const { return tag() == t_bool; }
+  [[nodiscard]] FORCE_INLINE bool isNil() const { return tag() == t_nil; }
+  [[nodiscard]] FORCE_INLINE bool isObj() const { return tag() == t_obj; }
+  [[nodiscard]] FORCE_INLINE bool isStr() const { return tag() == t_str_inline; }
+  [[nodiscard]] FORCE_INLINE bool isUndef() const { return tag() == t_undef; }
   // I think that isStr may be confusing in the future (how to know if it's a ptr to a string struct or an embedded str) in high level implementation you don't want to see that it's confusing :<
 
   // We need to check to type first
-  FORCE_INLINE int64_t asInt() const { return static_cast<int64_t>(payload); }
-  FORCE_INLINE double asDouble() const {
+  [[nodiscard]] FORCE_INLINE int64_t asInt() const { return static_cast<int64_t>(payload); }
+  [[nodiscard]] FORCE_INLINE double asDouble() const {
     double d;
     // compilers optimize this to MOV (I hope so :>)
     std::memcpy(&d, &payload, sizeof(d));
     return d;
   }
-  FORCE_INLINE bool asBool() const { return (payload & 1ull) != 0; }
+  [[nodiscard]] FORCE_INLINE double asNumber() const {
+    return isNil() ? static_cast<double>(asInt()) : asDouble();
+  }
+  [[nodiscard]] FORCE_INLINE bool asBool() const { return (payload & 1ull) != 0; }
   // Oh no, another template
   template<typename T> requires std::is_pointer_v<T*>
   FORCE_INLINE T* asObj() const {
@@ -150,7 +162,33 @@ struct lox_value {
   }
 
   // Branchless-like equality (sounds amazing hhh)
-  FORCE_INLINE bool equals(const lox_value& o) const {
+  [[nodiscard]] FORCE_INLINE bool equals(const lox_value& o) const {
+    // Special case for numbers, particularly double
+    if (isNumber()) {
+      if (o.isNumber()) {
+        /**
+         * - int == int
+         * - int == double
+         * - double == double
+         * - NaN != NaN (per IEEE 754)
+         * - +0.0 == -0.0 (per IEEE 754)
+         */
+        return asNumber() == o.asNumber();
+      }
+      // We are a number the other is not (nil, obj, ...)
+      return false;
+    }
+
+    if (o.isNumber()) {
+      return false;
+    }
+    /** For all other types
+     * - bool == bool
+     * - nil == nil
+     * - obj == obj (compares pointers, which is reference equality) for more complex check implement equals on the obj struct
+     * - str == str (for inline bytes)
+     * - bool != nil (tag will differ)
+     */
     uint64_t a_meta = meta & meta_content_mask;
     uint64_t b_meta = o.meta & meta_content_mask;
     return (a_meta == b_meta) & (payload == o.payload);
@@ -159,7 +197,7 @@ struct lox_value {
   // fast hash (simple, fast mixer)
   // it will help in heavy comparision
   // * it's not a cryptographic hash
-  FORCE_INLINE uint64_t fastHash() const {
+  [[nodiscard]] FORCE_INLINE uint64_t fastHash() const {
     uint64_t a = (meta & meta_content_mask) + 0x9e3779b97f4a7c15ull;
     uint64_t b = payload;
     a ^= (b >> 33) + (b << 11);
@@ -184,17 +222,18 @@ struct lox_value {
   // and can cause store-store hazards if done concurrently.
   FORCE_INLINE void setGCMark() { meta |= flag_gc_mark; }
   FORCE_INLINE void clearGCMark() { meta &= ~flag_gc_mark; }
-  FORCE_INLINE bool isGCMark() const { return (meta & flag_gc_mark) != 0; }
+  [[nodiscard]] FORCE_INLINE bool isGCMark() const { return (meta & flag_gc_mark) != 0; }
 
   // Type name for debugging
-  FORCE_INLINE const char* typeName() const {
+  [[nodiscard]] FORCE_INLINE const char* typeName() const {
     switch(tag()) {
       case t_int: return "int";
       case t_double: return "double";
       case t_bool: return "bool";
       case t_nil: return "nil";
       case t_obj: return "object";
-      case t_str: return "string";
+      case t_str_inline: return "string";
+      case t_undef: return "undefined";
       default: return "unknown";
     }
   }
@@ -211,7 +250,7 @@ struct lox_value {
         std::cout << "nil"; break;
       case t_obj:
         std::cout << "object"; break;
-      case t_str:
+      case t_str_inline:
         char buffer[8];
         if (const uint8_t len = asStr(buffer); len == 0) {
           std::cout << "\"\"";
@@ -219,6 +258,8 @@ struct lox_value {
           std::cout << std::string_view(buffer, len);
         }
         break;
+      case t_undef:
+        std::cout << "undefined"; break;
       default:
         std::cout << "unknown"; break;
     }
