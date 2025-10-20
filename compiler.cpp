@@ -17,31 +17,31 @@ compiler::compiler() : parser_{}, compiling_chunk_(nullptr) {
     rules_[token_semicolon] = {nullptr, nullptr, prec_none};
     rules_[token_slash] = {nullptr, &compiler::binary, prec_factor};
     rules_[token_star] = {nullptr, &compiler::binary, prec_factor};
-    rules_[token_bang] = {nullptr, nullptr, prec_none};
-    rules_[token_bang_equal] = {nullptr, nullptr, prec_none};
+    rules_[token_bang] = {&compiler::unary, nullptr, prec_none};
+    rules_[token_bang_equal] = {nullptr, &compiler::binary, prec_equality};
     rules_[token_equal] = {nullptr, nullptr, prec_none};
-    rules_[token_equal_equal] = {nullptr, nullptr, prec_none};
-    rules_[token_greater] = {nullptr, nullptr, prec_none};
-    rules_[token_greater_equal] = {nullptr, nullptr, prec_none};
-    rules_[token_less] = {nullptr, nullptr, prec_none};
-    rules_[token_less_equal] = {nullptr, nullptr, prec_none};
+    rules_[token_equal_equal] = {nullptr, &compiler::binary, prec_equality};
+    rules_[token_greater] = {nullptr, &compiler::binary, prec_comparison};
+    rules_[token_greater_equal] = {nullptr, &compiler::binary, prec_comparison};
+    rules_[token_less] = {nullptr, &compiler::binary, prec_comparison};
+    rules_[token_less_equal] = {nullptr, &compiler::binary, prec_comparison};
     rules_[token_identifier] = {nullptr, nullptr, prec_none};
     rules_[token_string] = {nullptr, nullptr, prec_none};
     rules_[token_number] = {&compiler::number, nullptr, prec_none};
     rules_[token_and] = {nullptr, nullptr, prec_none};
     rules_[token_class] = {nullptr, nullptr, prec_none};
     rules_[token_else] = {nullptr, nullptr, prec_none};
-    rules_[token_false] = {nullptr, nullptr, prec_none};
+    rules_[token_false] = {&compiler::literal, nullptr, prec_none};
     rules_[token_for] = {nullptr, nullptr, prec_none};
     rules_[token_fun] = {nullptr, nullptr, prec_none};
     rules_[token_if] = {nullptr, nullptr, prec_none};
-    rules_[token_nil] = {nullptr, nullptr, prec_none};
+    rules_[token_nil] = {&compiler::literal, nullptr, prec_none};
     rules_[token_or] = {nullptr, nullptr, prec_none};
     rules_[token_print] = {nullptr, nullptr, prec_none};
     rules_[token_return] = {nullptr, nullptr, prec_none};
     rules_[token_super] = {nullptr, nullptr, prec_none};
     rules_[token_this] = {nullptr, nullptr, prec_none};
-    rules_[token_true] = {nullptr, nullptr, prec_none};
+    rules_[token_true] = {&compiler::literal, nullptr, prec_none};
     rules_[token_var] = {nullptr, nullptr, prec_none};
     rules_[token_while] = {nullptr, nullptr, prec_none};
     rules_[token_error] = {nullptr, nullptr, prec_none};
@@ -122,6 +122,12 @@ void compiler::binary() {
   const parse_rule rule = *get_rule(op_type);
   parse_precedence(static_cast<precedence>(rule.prece + 1));
   switch (op_type) {
+    case token_equal_equal: emit_byte(op_equal); break;
+    case token_bang_equal: emit_byte(op_not_equal); break;
+    case token_greater: emit_byte(op_greater); break;
+    case token_greater_equal: emit_byte(op_greater_equal); break;
+    case token_less: emit_byte(op_less); break;
+    case token_less_equal: emit_byte(op_less_equal); break;
     case token_plus: emit_byte(op_add); break;
     case token_minus: emit_byte(op_sub); break;
     case token_star: emit_byte(op_mul); break;
@@ -146,6 +152,9 @@ void compiler::unary() {
   switch (op) {
     case token_minus:
       emit_byte(op_negate);
+      break;
+    case token_bang:
+      emit_byte(op_not);
       break;
     default: return;
   }
@@ -202,4 +211,13 @@ void compiler::number() {
       error(0,"Expect expression.");
   }
   current_chunk_->write_constant(value, parser_[0].line);
+}
+
+void compiler::literal() {
+  switch (parser_[0].type) {
+    case token_true: emit_byte(op_true); break;
+    case token_false: emit_byte(op_false); break;
+    case token_nil: emit_byte(op_nil); break;
+    default: return;
+  }
 }

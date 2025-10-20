@@ -6,11 +6,21 @@ using opcode = enum {
   op_constant, // 8 bit operand (constant index)
   op_constant_mid, // 16 bit operand (constant index)
   op_constant_long, // 24 bit operand (constant index)
+  op_equal,
+  op_not_equal,
+  op_greater,
+  op_greater_equal,
+  op_less,
+  op_less_equal,
   op_add,
   op_sub,
   op_mul,
   op_div,
+  op_not,
   op_negate, // push(-pop), unary negation.
+  op_nil,
+  op_true,
+  op_false,
   op_return,
 };
 

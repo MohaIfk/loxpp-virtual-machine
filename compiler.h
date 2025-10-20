@@ -56,4 +56,5 @@ public:
   void unary();
   void parse_precedence(precedence precedence);
   void number();
+  void literal();
 };

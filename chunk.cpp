@@ -99,6 +99,24 @@ size_t chunk::disassemble_instruction(size_t offset) const {
       return constant_instruction("OP_CONSTANT_MID", offset, true);
     case op_constant_long:
       return constant_instruction("OP_CONSTANT_LONG", offset, true);
+    case op_equal:
+      return  simple_instruction("OP_EQUAL", offset);
+    case op_not_equal:
+      return  simple_instruction("OP_NOT_EQUAL", offset);
+    case op_greater:
+      return  simple_instruction("OP_GREATER", offset);
+    case op_greater_equal:
+      return  simple_instruction("OP_GREATER_EQUAL", offset);
+    case op_less:
+      return  simple_instruction("OP_LESS", offset);
+    case op_less_equal:
+      return  simple_instruction("OP_LESS_EQUAL", offset);
+    case op_nil:
+      return simple_instruction("OP_NIL", offset);
+    case op_true:
+      return simple_instruction("OP_TRUE", offset);
+    case op_false:
+      return simple_instruction("OP_FALSE", offset);
     case op_add:
       return simple_instruction("OP_ADD", offset);
     case op_sub:
@@ -107,6 +125,8 @@ size_t chunk::disassemble_instruction(size_t offset) const {
       return simple_instruction("OP_MUL", offset);
     case op_div:
       return simple_instruction("OP_DIV", offset);
+    case op_not:
+      return simple_instruction("OP_NOT", offset);
     case op_negate:
       return simple_instruction("OP_NEGATE", offset);
     case op_return:

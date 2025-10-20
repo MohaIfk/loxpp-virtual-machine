@@ -98,6 +98,32 @@ interpret_result vm::run() {
         push(chunk_->read_constant(read_uinteger(ip_, 3)));
         break;
       }
+      case op_nil: push(lox_value::makeNil()); break;
+      case op_true: push(lox_value::makeBool(true)); break;
+      case op_false: push(lox_value::makeBool(false)); break;
+      case op_equal:
+        stack_top_[-2] = lox_value::makeBool(stack_top_[-2] == stack_top_[-1]);
+        stack_top_--;
+        break;
+      case op_not_equal:
+        stack_top_[-2] = lox_value::makeBool(stack_top_[-2] != stack_top_[-1]);
+        stack_top_--;
+        break;
+      case op_greater:
+        stack_top_[-2] = stack_top_[-2] > stack_top_[-1];
+        stack_top_--;
+        break;
+      case op_greater_equal:
+        stack_top_[-2] = stack_top_[-2] >= stack_top_[-1];
+        stack_top_--;
+        break;
+      case op_less:
+        BINARY_OP(<, stack_top_);
+        break;
+      case op_less_equal:
+        stack_top_[-2] = stack_top_[-2] <= stack_top_[-1];
+        stack_top_--;
+        break;
       case op_add:
         BINARY_OP(+, stack_top_);
         break;
@@ -109,6 +135,9 @@ interpret_result vm::run() {
         break;
       case op_div:
         BINARY_OP(/, stack_top_);
+        break;
+      case op_not:
+        stack_top_[-1] = !stack_top_[-1];
         break;
       case op_negate:
         if (!stack_top_[-1].isNumber()) {
