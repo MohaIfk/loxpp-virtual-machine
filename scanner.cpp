@@ -106,10 +106,6 @@ token scanner::scan_token() {
   if (is_digit(c)) {
     return get_number();
   }
-  if ((c == '-' || c == '+') and is_digit(peek())) {
-    advance(); // consume the sign
-    return get_number();
-  }
 
   token_type type = (c < 128) ? token_lookup_table[static_cast<uint8_t>(c)] : token_none;
   if (type != token_none) return make_token(type);
@@ -227,7 +223,7 @@ token scanner::get_number() {
     }
 
     // check for 'e' or 'E' for exponent
-    if ((peek() == 'e' || peek() == 'E') && type_bits == num_double || type_bits == num_int) {
+    if ((peek() == 'e' || peek() == 'E') && (type_bits == num_double || type_bits == num_int)) {
       type_bits = num_double;
       advance();
       if (peek() == '+' || peek() == '-') advance(); // optional sign
