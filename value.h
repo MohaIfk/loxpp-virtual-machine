@@ -1,4 +1,6 @@
 #pragma once
+#ifndef LOX_VALUE
+#define LOX_VALUE 1
 #include <cassert>
 #include <cstring>
 #include <type_traits>
@@ -6,20 +8,31 @@
 
 #if defined(__GNUC__) || defined(__clang__)
 #define FORCE_INLINE inline
-__attribute__((always_inline))
+// __attribute__((always_inline))
 #else
 #define FORCE_INLINE inline
 #endif
 
 
 struct lox_value {
-  uint64_t meta; // [flages (56) | len(4) | tag(4)]
+  /**
+   * ASCII representation of the 64-bit meta field,
+   * from the most significant bit (MSB) to the least significant bit (LSB).
+   * Bit: 63                                  8 7     4 3     0
+   *      +-----------------------------------+-------+-------+
+   *      |              FLAGS (56 bits)      |  LEN  |  TAG  |
+   *      +-----------------------------------+-------+-------+
+   * Bits 0-3 (4 bits): TAG (e.g., t_int, t_double, t_str)
+   * Bits 4-7 (4 bits): LEN (Used for inline strings)
+   * Bits 8-63 (56 bits): FLAGS (Bit 8 is flag_gc_mark)
+   */
+  uint64_t meta;
   uint64_t payload; // raw: int64, double bits, ptr, up to 8 inline bytes
   /*
    * In right environment and conditions I expect lox_value to be:
    * Size: 16 bytes
    * Alignment: 8 bytes
-   * i will add a static_assert somewhere
+   * I will add a static_assert somewhere (added at the end of this file)
    */
 
   // Layout constants
@@ -161,42 +174,161 @@ struct lox_value {
     return l;
   }
 
-  // Branchless-like equality (sounds amazing hhh)
-  [[nodiscard]] FORCE_INLINE bool equals(const lox_value& o) const {
-    // Special case for numbers, particularly double
+  // Central Behavior Logic
+
+  /**
+   * @brief Defines Lox's "truthiness".
+   * In Lox, only 'nil' and 'false' are falsy. Everything else is truthy.
+   */
+  [[nodiscard]] FORCE_INLINE bool isFalsy() const {
+    return isNil() || (isBool() && asBool() == false);
+  }
+
+  // Operator Overloads
+
+  /**
+   * @brief Logical NOT operator.
+   * Returns a lox_value (Bool) based on truthiness.
+   */
+  FORCE_INLINE lox_value operator!() const {
+    return makeBool(isFalsy());
+  }
+
+  /**
+   * @brief Unary negation operator.
+   * Only valid for numbers. Returns Undefined otherwise.
+   */
+  FORCE_INLINE lox_value operator-() const {
+    if (isInt()) {
+      return makeInt(-asInt());
+    }
+    if (isDouble()) {
+      return makeDouble(-asDouble());
+    }
+    return Undefined();
+  }
+
+  /**
+   * @brief Addition operator.
+   * NOTE: This only handles NUMERIC addition.
+   * The VM must handle string concatenation as it requires allocation.
+   */
+  FORCE_INLINE lox_value operator+(const lox_value& o) const {
+    if (isInt() && o.isInt()) {
+      return makeInt(asInt() + o.asInt()); // int + int
+    }
+    if (isNumber() && o.isNumber()) {
+      return makeDouble(asNumber() + o.asNumber()); // double + double, int + double
+    }
+    return Undefined();
+  }
+
+  /**
+   * @brief Subtraction operator. Numeric only.
+   */
+  FORCE_INLINE lox_value operator-(const lox_value& o) const {
+    if (isInt() && o.isInt()) {
+      return makeInt(asInt() - o.asInt());
+    }
+    if (isNumber() && o.isNumber()) {
+      return makeDouble(asNumber() - o.asNumber());
+    }
+    return Undefined();
+  }
+
+  /**
+   * @brief Multiplication operator. Numeric only.
+   */
+  FORCE_INLINE lox_value operator*(const lox_value& o) const {
+    if (isInt() && o.isInt()) {
+      return makeInt(asInt() * o.asInt());
+    }
+    if (isNumber() && o.isNumber()) {
+      return makeDouble(asNumber() * o.asNumber());
+    }
+    return Undefined();
+  }
+
+  /**
+   * @brief Division operator. Numeric only.
+   * Note: Lox numeric division always produces a double.
+   */
+  FORCE_INLINE lox_value operator/(const lox_value& o) const {
+    if (isNumber() && o.isNumber()) {
+      // Per Lox spec, division always results in a float
+      return makeDouble(asNumber() / o.asNumber());
+    }
+    return Undefined();
+  }
+
+  // Comparison Operators
+
+  /**
+     * @brief Equality operator (The 'equals' function previously)
+     * Handles numeric promotion (int == double) and correct double comparison.
+     */
+  FORCE_INLINE bool operator==(const lox_value& o) const {
     if (isNumber()) {
       if (o.isNumber()) {
-        /**
-         * - int == int
-         * - int == double
-         * - double == double
-         * - NaN != NaN (per IEEE 754)
-         * - +0.0 == -0.0 (per IEEE 754)
-         */
+        // Numeric-to-Numeric: Handles int/double promotion
+        // and IEEE 754 rules (NaN != NaN, +0.0 == -0.0)
         return asNumber() == o.asNumber();
       }
-      // We are a number the other is not (nil, obj, ...)
-      return false;
+      return false; // Number != Non-Number
+    }
+    if (o.isNumber()) {
+      return false; // Non-Number != Number
     }
 
-    if (o.isNumber()) {
-      return false;
-    }
-    /** For all other types
-     * - bool == bool
-     * - nil == nil
-     * - obj == obj (compares pointers, which is reference equality) for more complex check implement equals on the obj struct
-     * - str == str (for inline bytes)
-     * - bool != nil (tag will differ)
-     */
+    // At this point, neither is numeric.
+    // Bitwise comparison is correct for nil, bool, obj, and inline-str.
     uint64_t a_meta = meta & meta_content_mask;
     uint64_t b_meta = o.meta & meta_content_mask;
     return (a_meta == b_meta) & (payload == o.payload);
   }
 
+  FORCE_INLINE bool operator!=(const lox_value& o) const {
+    return !(*this == o);
+  }
+
+  /**
+   * @brief Less-than operator. Numeric only.
+   */
+  FORCE_INLINE lox_value operator<(const lox_value& o) const {
+    if (isNumber() && o.isNumber()) {
+      return makeBool(asNumber() < o.asNumber());
+    }
+    return Undefined();
+  }
+
+  /**
+   * @brief Greater-than operator. Numeric only.
+   */
+  FORCE_INLINE lox_value operator>(const lox_value& o) const {
+    if (isNumber() && o.isNumber()) {
+      return makeBool(asNumber() > o.asNumber());
+    }
+    return Undefined();
+  }
+
+  FORCE_INLINE lox_value operator<=(const lox_value& o) const {
+    if (isNumber() && o.isNumber()) {
+      return makeBool(asNumber() <= o.asNumber());
+    }
+    return Undefined();
+  }
+
+  FORCE_INLINE lox_value operator>=(const lox_value& o) const {
+    if (isNumber() && o.isNumber()) {
+      return makeBool(asNumber() >= o.asNumber());
+    }
+    return Undefined();
+  }
+
+  // [This function is no longer used, replaced by operator==]
+  // FORCE_INLINE bool equals(const lox_value128& o) const { ... }
+
   // fast hash (simple, fast mixer)
-  // it will help in heavy comparision
-  // * it's not a cryptographic hash
   [[nodiscard]] FORCE_INLINE uint64_t fastHash() const {
     uint64_t a = (meta & meta_content_mask) + 0x9e3779b97f4a7c15ull;
     uint64_t b = payload;
@@ -270,3 +402,4 @@ struct lox_value {
 static_assert(sizeof(uint64_t) == 8, "Expect 64-bit integer uint64_t"); // maybe we are on a 32-bit machine
 static_assert(sizeof(lox_value) == 16, "sizeof lox_value must be 16-bytes");
 static_assert(alignof(lox_value) == 8, "alignof lox_value must be 8-bytes");
+#endif // LOX_VALUEa

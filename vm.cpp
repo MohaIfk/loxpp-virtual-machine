@@ -70,7 +70,9 @@ interpret_result vm::run() {
 #ifdef DEBUG_TRACE_EXECUTION
     std::cout << "          ";
     for (const lox_value* slot = stack_; slot < stack_top_; slot++) {
-      std::cout << "[ " << *slot << " ]";
+      std::cout << "[ ";
+      slot->printValue();
+      std::cout << " ]";
     }
     std::cout << "\n";
     chunk_->disassemble_instruction(static_cast<size_t>(ip_ - chunk_->data_.data()));
@@ -104,7 +106,8 @@ interpret_result vm::run() {
         stack_top_[-1] = -stack_top_[-1];
         break;
       case op_return: {
-        std::cout << pop() << "\n";
+        pop().printValue();
+        std::cout << "\n";
         return interpret_ok;
       }
     }

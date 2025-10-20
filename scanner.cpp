@@ -1,5 +1,7 @@
 #include "scanner.h"
 
+#include <cstring>
+
 enum char_class : uint8_t {
   class_none = 0,
   class_digit = 1 << 0,
@@ -38,15 +40,15 @@ void init_token_lookup() {
 }
 
 inline bool is_digit(const char c) {
-  return c < 128 && class_lookup_table[static_cast<uint8_t>(c)] & class_digit;
+  return c > 0 && class_lookup_table[static_cast<uint8_t>(c)] & class_digit;
 }
 
 inline bool is_alpha(const char c) {
-  return c < 128 && class_lookup_table[static_cast<uint8_t>(c)] & class_alpha;
+  return c > 0 && class_lookup_table[static_cast<uint8_t>(c)] & class_alpha;
 }
 
 inline bool is_whitespace(const char c) {
-  return c < 128 && class_lookup_table[static_cast<uint8_t>(c)] & class_whitespace;
+  return c > 0 && class_lookup_table[static_cast<uint8_t>(c)] & class_whitespace;
 }
 
 scanner::scanner() {
@@ -86,8 +88,12 @@ token scanner::scan_token() {
 
   char c = advance();
 
-  if (is_alpha(c)) return get_identifier();
-  if (is_digit(c)) return get_number();
+  if (is_alpha(c)) {
+    return get_identifier();
+  }
+  if (is_digit(c)) {
+    return get_number();
+  }
 
   token_type type = (c < 128) ? token_lookup_table[static_cast<uint8_t>(c)] : token_none;
   if (type != token_none) return make_token(type);

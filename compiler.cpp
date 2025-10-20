@@ -3,7 +3,48 @@
 #include "chunk.h"
 #include "value.h"
 
-compiler::compiler() : parser_{}, had_error_(false), compiling_chunk_(nullptr) {}
+compiler::compiler() : parser_{}, compiling_chunk_(nullptr) {
+    rules_[token_left_paren] = {&compiler::grouping, nullptr, prec_none};
+    rules_[token_right_paren] = {nullptr, nullptr, prec_none};
+    rules_[token_left_brace] = {nullptr, nullptr, prec_none};
+    rules_[token_right_brace] = {nullptr, nullptr, prec_none};
+    rules_[token_comma] = {nullptr, nullptr, prec_none};
+    rules_[token_dot] = {nullptr, nullptr, prec_none};
+    rules_[token_minus] = {&compiler::unary, &compiler::binary, prec_term};
+    rules_[token_plus] = {nullptr, &compiler::binary, prec_term};
+    rules_[token_semicolon] = {nullptr, nullptr, prec_none};
+    rules_[token_slash] = {nullptr, &compiler::binary, prec_factor};
+    rules_[token_star] = {nullptr, &compiler::binary, prec_factor};
+    rules_[token_bang] = {nullptr, nullptr, prec_none};
+    rules_[token_bang_equal] = {nullptr, nullptr, prec_none};
+    rules_[token_equal] = {nullptr, nullptr, prec_none};
+    rules_[token_equal_equal] = {nullptr, nullptr, prec_none};
+    rules_[token_greater] = {nullptr, nullptr, prec_none};
+    rules_[token_greater_equal] = {nullptr, nullptr, prec_none};
+    rules_[token_less] = {nullptr, nullptr, prec_none};
+    rules_[token_less_equal] = {nullptr, nullptr, prec_none};
+    rules_[token_identifier] = {nullptr, nullptr, prec_none};
+    rules_[token_string] = {nullptr, nullptr, prec_none};
+    rules_[token_number] = {&compiler::number, nullptr, prec_none};
+    rules_[token_and] = {nullptr, nullptr, prec_none};
+    rules_[token_class] = {nullptr, nullptr, prec_none};
+    rules_[token_else] = {nullptr, nullptr, prec_none};
+    rules_[token_false] = {nullptr, nullptr, prec_none};
+    rules_[token_for] = {nullptr, nullptr, prec_none};
+    rules_[token_fun] = {nullptr, nullptr, prec_none};
+    rules_[token_if] = {nullptr, nullptr, prec_none};
+    rules_[token_nil] = {nullptr, nullptr, prec_none};
+    rules_[token_or] = {nullptr, nullptr, prec_none};
+    rules_[token_print] = {nullptr, nullptr, prec_none};
+    rules_[token_return] = {nullptr, nullptr, prec_none};
+    rules_[token_super] = {nullptr, nullptr, prec_none};
+    rules_[token_this] = {nullptr, nullptr, prec_none};
+    rules_[token_true] = {nullptr, nullptr, prec_none};
+    rules_[token_var] = {nullptr, nullptr, prec_none};
+    rules_[token_while] = {nullptr, nullptr, prec_none};
+    rules_[token_error] = {nullptr, nullptr, prec_none};
+    rules_[token_eof] = {nullptr, nullptr, prec_none};
+}
 
 bool compiler::has_error() const {
   return had_error_;
@@ -13,9 +54,9 @@ void compiler::advance() {
   parser_[0] = parser_[1];
   for (;;) {
     parser_[1] = scanner_.scan_token();
-    if (parser_[1].type == token_error) break;
+    if (parser_[1].type != token_error) break;
 
-    error(1);
+    error(0);
   }
 }
 
@@ -64,10 +105,32 @@ bool compiler::compile(const std::string &source, chunk *chunk) {
 
 void compiler::end_compiler() const {
   emit_byte(op_return);
+#ifdef DEBUG_PRINT_CODE
+  if (!had_error_)
+    current_chunk_->disassemble("code");
+#endif
 }
 
-void compiler::expression() {
+parse_rule* compiler::get_rule(token_type type) {
+  return &rules_[type];
+}
 
+void compiler::binary() {
+  const token_type op_type = parser_[0].type;
+  const parse_rule rule = *get_rule(op_type);
+  parse_precedence(static_cast<precedence>(rule.prece + 1));
+  switch (op_type) {
+    case token_plus: emit_byte(op_add); break;
+    case token_minus: emit_byte(op_sub); break;
+    case token_star: emit_byte(op_mul); break;
+    case token_slash: emit_byte(op_div); break;
+    default: break;
+  }
+}
+
+
+void compiler::expression() {
+  parse_precedence(prec_assignment);
 }
 
 void compiler::grouping() {
@@ -77,7 +140,7 @@ void compiler::grouping() {
 
 void compiler::unary() {
   token_type op = parser_[0].type;
-  expression();
+  parse_precedence(prec_unary);
   switch (op) {
     case token_minus:
       emit_byte(op_negate);
@@ -86,8 +149,23 @@ void compiler::unary() {
   }
 }
 
+void compiler::parse_precedence(precedence precedence) {
+  advance();
+  parse_fn prefix_rule = get_rule(parser_[0].type)->prefix;
+  if (prefix_rule == nullptr) {
+    error(0,"Expect expression.");
+    return;
+  }
+
+  (this->*prefix_rule)();
+  while (precedence <= get_rule(parser_[1].type)->prece) {
+    advance();
+    parse_fn infix_rule = get_rule(parser_[0].type)->infix;
+    (this->*infix_rule)();
+  }
+}
 
 void compiler::number() {
-  const lox_value value = strtod(parser_[0].start, nullptr);
+  const lox_value value = lox_value::makeDouble(strtod(parser_[0].start, nullptr));
   current_chunk_->write_constant(value, parser_[0].line);
 }

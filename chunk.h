@@ -1,7 +1,7 @@
 #pragma once
 #include "common.h"
+#include "value.h"
 
-class lox_value;
 using opcode = enum {
   op_constant, // 8 bit operand (constant index)
   op_constant_mid, // 16 bit operand (constant index)

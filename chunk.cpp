@@ -129,6 +129,8 @@ size_t chunk::constant_instruction(const std::string &name, size_t offset, bool 
   } else {
     constant_index = read_byte(offset+1);
   }
-  std::cout << std::format("{:16} | {:4d} |", name, constant_index) << " '" << constant_[constant_index] << "'"<< std::endl;
+  std::cout << std::format("{:16} | {:4d} |", name, constant_index) << " '";
+  constant_[constant_index].printValue();
+  std::cout << "'"<< std::endl;
   return offset + (is_long? 4:2);
 }

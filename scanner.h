@@ -23,12 +23,12 @@ using token_type = enum {
   token_error, token_eof, token_none
 };
 
-using token = struct {
+typedef struct {
   token_type type;
   const char* start;
   size_t length;
   int line;
-};
+} token;
 
 class scanner {
   std::string source_;

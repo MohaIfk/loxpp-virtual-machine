@@ -4,11 +4,11 @@
 #include "chunk.h"
 #include "compiler.h"
 
-using interpret_result = enum {
+typedef  enum {
   interpret_ok,
   interpret_compile_error,
   interpret_runtime_error
-};
+} interpret_result;
 
 class vm {
   std::unique_ptr<chunk> chunk_;
