@@ -5,16 +5,20 @@
 enum char_class : uint8_t {
   class_none = 0,
   class_digit = 1 << 0,
-  class_alpha = 1 << 1,
-  class_whitespace = 1 << 2
+  class_hex_digit = 1 << 1,
+  class_oct_digit = 1 << 2,
+  class_alpha = 1 << 3,
+  class_whitespace = 1 << 4
 };
 
 token_type token_lookup_table[128];
 uint8_t class_lookup_table[128];
 
 void init_class_lookup() {
-  for (int i = 0; i < 128; i++) class_lookup_table[i] = class_none;
-  for (char c = '0'; c <= '9'; c++) class_lookup_table[c] |= class_digit;
+  for (unsigned char & i : class_lookup_table) i = class_none;
+  for (char c = '0'; c <= '9'; c++) class_lookup_table[c] |= class_digit | class_hex_digit;
+  for (char c = '0'; c <= '7'; c++) class_lookup_table[c] |= class_oct_digit;
+  for (char c = 'a'; c <= 'f'; c++) class_lookup_table[c] |= class_hex_digit;
   for (char c = 'a'; c <= 'z'; c++) class_lookup_table[c] |= class_alpha;
   for (char c = 'A'; c <= 'Z'; c++) class_lookup_table[c] |= class_alpha;
   class_lookup_table['_'] |= class_alpha;
@@ -25,7 +29,7 @@ void init_class_lookup() {
 }
 
 void init_token_lookup() {
-  for (int i = 0; i < 128; i++) token_lookup_table[i] = token_none;
+  for (auto & i : token_lookup_table) i = token_none;
   token_lookup_table['('] = token_left_paren;
   token_lookup_table[')'] = token_right_paren;
   token_lookup_table['{'] = token_left_brace;
@@ -41,6 +45,14 @@ void init_token_lookup() {
 
 inline bool is_digit(const char c) {
   return c > 0 && class_lookup_table[static_cast<uint8_t>(c)] & class_digit;
+}
+
+inline bool is_hex_digit(const char c) {
+  return c > 0 && class_lookup_table[static_cast<uint8_t>(c)] & class_hex_digit;
+}
+
+inline bool is_oct_digit(const char c) {
+  return c > 0 && class_lookup_table[static_cast<uint8_t>(c)] & class_oct_digit;
 }
 
 inline bool is_alpha(const char c) {
@@ -92,6 +104,10 @@ token scanner::scan_token() {
     return get_identifier();
   }
   if (is_digit(c)) {
+    return get_number();
+  }
+  if ((c == '-' || c == '+') and is_digit(peek())) {
+    advance(); // consume the sign
     return get_number();
   }
 
@@ -153,7 +169,7 @@ token scanner::make_token(const token_type tt) const {
   return t;
 }
 
-token scanner::error_token(const char* message) {
+token scanner::error_token(const char* message) const {
   token t;
   t.type = token_error;
   t.start = message;
@@ -174,19 +190,90 @@ token scanner::get_string() {
 }
 
 token scanner::get_number() {
-  while (is_digit(peek())) advance();
-
-  if (peek() == '.') {
-    advance();
-    while (is_digit(peek())) advance();
+  uint8_t type_bits = num_int;
+  if (peek(-1) == '0') {
+    char next = peek();
+    if (next == 'x' || next == 'X') {
+      type_bits = num_hex;
+      start_ += 2; // we don't want our token to have the prefix we will encode the type in the lenght
+      advance(); // consume "x"
+    } else if (next == 'o' || next == 'O') {
+      type_bits = num_oct;
+      start_ += 2;
+      advance(); // consume "o"
+    } else if (next == 'b' || next == 'B') {
+      type_bits = num_bin;
+      start_ += 2;
+      advance(); // consume "b"
+    }
   }
 
-  return make_token(token_number);
+  // Scan digit
+  if (type_bits == num_hex) {
+    while (is_hex_digit(peek())) advance();
+  } else if (type_bits == num_oct) {
+    while (is_oct_digit(peek())) advance();
+  } else if (type_bits == num_bin) {
+    while (peek() == '0' || peek() == '1') advance();
+  } else {
+    // decimal / double / scientific
+    while (is_digit(peek())) advance();
+
+    // check for double
+    if (peek() == '.') {
+      type_bits = num_double;
+      advance();
+      while (is_digit(peek())) advance();
+    }
+
+    // check for 'e' or 'E' for exponent
+    if ((peek() == 'e' || peek() == 'E') && type_bits == num_double || type_bits == num_int) {
+      type_bits = num_double;
+      advance();
+      if (peek() == '+' || peek() == '-') advance(); // optional sign
+      if (!is_digit(peek())) return error_token("Invalid number exponent.");
+      while (is_digit(peek())) advance();
+    }
+  }
+
+  token t;
+  t.type = token_number;
+  t.start = start_;
+  // encode the number type directly into length
+  // we won't normally need all 64-bits for length (numbers in code rarely > 30 characters),
+  // and we only use 3
+  constexpr size_t TYPE_BITS = 3;
+  constexpr size_t MAX_LENGHT = SIZE_MAX >> TYPE_BITS; // max safe token length
+  const size_t len = current_ - start_;
+  if (len > MAX_LENGHT) {
+    return error_token("Number exceeds maximum length (2^61). Consider splitting into multiple operations");
+  }
+  t.length = (len << TYPE_BITS) | type_bits;
+  t.line = line_;
+  return t;
 }
 
 token scanner::get_identifier() {
   while (is_alpha(peek()) || is_digit(peek())) advance();
-  return make_token(identifier_type());
+  auto tt = identifier_type();
+  token t;
+  t.type = tt;
+  t.start = start_;
+  const size_t len = current_ - start_;
+  if (tt == token_number) {
+    switch (start_[0]) {
+      case 'N':
+        t.length = (len << 3) | num_nan;
+        break;
+      case 'I':
+        t.length = (len << 3) | num_inf;
+        break;
+      default:
+        t.length = len;
+    }
+  }
+  t.line = line_;
+  return t;
 }
 
 token_type scanner::identifier_type() const {
@@ -204,7 +291,9 @@ token_type scanner::identifier_type() const {
         }
       }
       return token_identifier;
+    case 'I': return check_keyword(1, 7, "nfinity", token_number);
     case 'i': return check_keyword(1, 1, "f", token_if);
+    case 'N': return check_keyword(1, 2, "aN", token_number);
     case 'n': return check_keyword(1, 2, "il", token_nil);
     case 'o': return check_keyword(1, 1, "r", token_or);
     case 'p': return check_keyword(1, 4, "rint", token_print);

@@ -396,6 +396,33 @@ struct lox_value {
         std::cout << "unknown"; break;
     }
   }
+
+  [[nodiscard]] FORCE_INLINE std::string getValueAsString() const {
+    switch(tag()) {
+      case t_int:
+        return std::to_string(asInt());
+      case t_double:
+        return std::to_string(asDouble());
+      case t_bool:
+        return asBool() ? "true" : "false";
+      case t_nil:
+        return "nil";
+      case t_obj:
+        return "object";
+      case t_str_inline:
+        char buffer[8];
+        if (const uint8_t len = asStr(buffer); len == 0) {
+          return "\"\"";
+        } else {
+          return {buffer, len};
+        }
+        break;
+      case t_undef:
+        return "undefined";
+      default:
+        return "unknown";
+    }
+  }
 };
 
 // Safety checks

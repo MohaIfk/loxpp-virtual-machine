@@ -1,5 +1,7 @@
 #include "compiler.h"
 
+#include <cmath>
+
 #include "chunk.h"
 #include "value.h"
 
@@ -166,6 +168,38 @@ void compiler::parse_precedence(precedence precedence) {
 }
 
 void compiler::number() {
-  const lox_value value = lox_value::makeDouble(strtod(parser_[0].start, nullptr));
+  constexpr size_t TYPE_BITS = 3;
+  constexpr size_t TYPE_MASK = (1 << TYPE_BITS) - 1; // 0b111
+  const char *start = parser_[0].start;
+  size_t len = parser_[0].length;
+  size_t real_len = len >> TYPE_BITS;
+  uint8_t type = len & TYPE_MASK;
+
+  lox_value value = {};
+  switch (type) {
+    case num_int:
+      value = lox_value::makeInt(std::strtoll(parser_[0].start, nullptr, 10));
+      break;
+    case num_double:
+      value = lox_value::makeDouble(std::strtod(parser_[0].start, nullptr));
+      break;
+    case num_hex:
+      value = lox_value::makeInt(std::strtoll(parser_[0].start, nullptr, 16));
+      break;
+    case num_oct:
+      value = lox_value::makeInt(std::strtoll(parser_[0].start, nullptr, 8));
+      break;
+    case num_bin:
+      value = lox_value::makeInt(std::strtoll(parser_[0].start, nullptr, 2));
+      break;
+    case num_nan:
+      value = lox_value::makeDouble(std::nan(""));
+      break;
+    case num_inf:
+      value = lox_value::makeDouble(std::numeric_limits<double>::infinity());
+      break;
+    default:
+      error(0,"Expect expression.");
+  }
   current_chunk_->write_constant(value, parser_[0].line);
 }

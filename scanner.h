@@ -27,8 +27,19 @@ typedef struct {
   token_type type;
   const char* start;
   size_t length;
-  int line;
+  size_t line;
 } token;
+
+typedef enum {
+  num_int = 0,
+  num_double,
+  num_hex,
+  num_oct,
+  num_bin,
+  num_nan,
+  num_inf,
+  num_reserved
+} num_type;
 
 class scanner {
   std::string source_;
@@ -39,21 +50,21 @@ class scanner {
 public:
   scanner();
 
-  bool is_at_end() const;
+  [[nodiscard]] bool is_at_end() const;
   char advance();
-  char peek(size_t to) const;
-  bool match(const char c);
+  [[nodiscard]] char peek(size_t to) const;
+  bool match(char c);
 
   void scan(const std::string &source);
   void skip_whitespace();
 
   token scan_token();
-  token make_token(token_type tt) const;
-  token error_token(const char* message);
+  [[nodiscard]] token make_token(token_type tt) const;
+  token error_token(const char* message) const;
 
   token get_string();
   token get_number();
   token get_identifier();
-  token_type identifier_type() const;
+  [[nodiscard]] token_type identifier_type() const;
   token_type check_keyword(int start, int length, const char* rest, token_type type) const;
 };

@@ -28,4 +28,6 @@ public:
 
   interpret_result interpret(const std::string &source);
   interpret_result run();
+
+  void runtime_error(const std::string_view message);
 };

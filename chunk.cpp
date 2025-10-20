@@ -5,7 +5,7 @@ chunk::chunk() : constant_() {}
 
 chunk::chunk(const std::vector<uint8_t> &data) : data_(data) {}
 
-size_t chunk::write_constant(lox_value value, int line) {
+size_t chunk::write_constant(const lox_value value, const size_t line) {
   constant_.push_back(value);
   size_t constant_index = constant_.size() - 1;
   if (constant_index < (1ull << 8)) {
@@ -23,7 +23,7 @@ size_t chunk::write_constant(lox_value value, int line) {
   return constant_index;
 }
 
-void chunk::write_data(const uint8_t &byte, const int line) {
+void chunk::write_data(const uint8_t &byte, size_t line) {
   data_.push_back(byte);
   if (line == lines_.size() + 1) {
     lines_.push_back(data_.size() - 1);
@@ -34,7 +34,7 @@ void chunk::write_data(const uint8_t &byte, const int line) {
   }
 }
 
-void chunk::emit_uinteger(const size_t value, const int byte_count, const int line) {
+void chunk::emit_uinteger(const size_t value, const int byte_count, size_t line) {
   for (int i = 0; i < byte_count; ++i) {
     uint8_t byte = (value >> (i * 8)) & 0xFF; // little-endian
     write_data(byte, line);
@@ -64,7 +64,7 @@ size_t chunk::get_size() const {
 size_t chunk::get_line(const size_t &offset) const {
   size_t lo = 0, hi = lines_.size() - 1;
   while (lo < hi) {
-    int mid = (hi + lo) / 2;
+    size_t mid = (hi + lo) / 2;
     if (lines_.at(mid) < offset) {
       lo = mid + 1;
     } else {
@@ -74,7 +74,7 @@ size_t chunk::get_line(const size_t &offset) const {
   return lo + 1;
 }
 
-void chunk::disassemble(std::string name) const {
+void chunk::disassemble(const std::string& name) const {
   std::cout << "chunk::disassemble\n"
             << "chunk::size: " << get_size() << "\n"
             << "chunk::name: " << name <<  std::endl;
@@ -117,7 +117,7 @@ size_t chunk::disassemble_instruction(size_t offset) const {
   }
 }
 
-size_t chunk::simple_instruction(const std::string& name, const size_t offset) const {
+size_t chunk::simple_instruction(const std::string& name, const size_t offset) {
   std::cout << name << std::endl;
   return  offset + 1;
 }

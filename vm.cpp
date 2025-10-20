@@ -3,7 +3,15 @@
 
 #define BINARY_OP(op, stack_top_) \
   do {\
-    stack_top_[-2] = stack_top_[-2] op stack_top_[-1];\
+     \
+    auto a = stack_top_[-2] op stack_top_[-1];\
+    if(a.isUndef()) {\
+      std::string msg = "Invalid operation: ";\
+      msg += #op; msg += " between " + stack_top_[-2].getValueAsString() + " and " + stack_top_[-1].getValueAsString();\
+      runtime_error(msg);\
+      return interpret_runtime_error;\
+    }\
+    stack_top_[-2] = a;\
     stack_top_--;\
   } while (0)\
 
@@ -103,6 +111,10 @@ interpret_result vm::run() {
         BINARY_OP(/, stack_top_);
         break;
       case op_negate:
+        if (!stack_top_[-1].isNumber()) {
+          runtime_error("Operand must be a number.");
+          return interpret_runtime_error;
+        }
         stack_top_[-1] = -stack_top_[-1];
         break;
       case op_return: {
@@ -113,5 +125,14 @@ interpret_result vm::run() {
     }
   }
 }
+
+void vm::runtime_error(const std::string_view message) {
+  std::cerr << message << "\n";
+  size_t instruction = ip_ - chunk_->data_.data() - 1;
+  size_t line = chunk_->get_line(instruction);
+  std::cerr << "[line " << line << "] in script\n";
+  stack_top_ = stack_;
+}
+
 
 #undef BINARY_OP

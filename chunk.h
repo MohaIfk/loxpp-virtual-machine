@@ -23,19 +23,19 @@ public:
   chunk();
   explicit chunk(const std::vector<uint8_t>& data);
 
-  void write_data(const uint8_t& byte, int line);
-  void emit_uinteger(size_t value, int byte_count, int line);
-  size_t write_constant(lox_value constant, int line);
-  uint8_t read_byte(const size_t& offset) const;
-  size_t read_uinteger(const size_t& offset, int byte_count) const;
-  lox_value read_constant(const size_t& offset) const;
-  size_t get_size() const;
-  size_t get_line(const size_t& offset) const;
+  void write_data(const uint8_t &byte, size_t line);
+  void emit_uinteger(size_t value, int byte_count, size_t line);
+  size_t write_constant(lox_value value, size_t line);
+  [[nodiscard]] uint8_t read_byte(const size_t& offset) const;
+  [[nodiscard]] size_t read_uinteger(const size_t& offset, int byte_count) const;
+  [[nodiscard]] lox_value read_constant(const size_t& offset) const;
+  [[nodiscard]] size_t get_size() const;
+  [[nodiscard]] size_t get_line(const size_t& offset) const;
 
   // Debug
-  void disassemble(std::string name) const;
-  size_t disassemble_instruction(size_t offset) const;
+  void disassemble(const std::string& name) const;
+  [[nodiscard]] size_t disassemble_instruction(size_t offset) const;
 
-  size_t simple_instruction(const std::string& name, size_t offset) const;
-  size_t constant_instruction(const std::string& name, size_t offset, bool is_long = false) const;
+  static size_t simple_instruction(const std::string& name, size_t offset) ;
+  [[nodiscard]] size_t constant_instruction(const std::string& name, size_t offset, bool is_long = false) const;
 };
