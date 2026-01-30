@@ -7,7 +7,7 @@
     auto a = stack_top_[-2] op stack_top_[-1];\
     if(a.isUndef()) {\
       std::string msg = "Invalid operation: ";\
-      msg += #op; msg += " between " + stack_top_[-2].getValueAsString() + " and " + stack_top_[-1].getValueAsString();\
+      msg += #op; msg += " between " + stack_top_[-2].getTypeAsString() + " and " + stack_top_[-1].getTypeAsString();\
       runtime_error(msg);\
       return interpret_runtime_error;\
     }\
@@ -65,6 +65,7 @@ interpret_result vm::interpret(const std::string &source) {
   ip_ = chunk_->data_.data();
 
   interpret_result result = run();
+  freeVM();
   return result;
 }
 
@@ -78,9 +79,7 @@ interpret_result vm::run() {
 #ifdef DEBUG_TRACE_EXECUTION
     std::cout << "          ";
     for (const lox_value* slot = stack_; slot < stack_top_; slot++) {
-      std::cout << "[ ";
-      slot->printValue();
-      std::cout << " ]";
+      std::cout << "[ " << slot->getTypeAsString() << ": " << slot->getValueAsString() << " ]";
     }
     std::cout << "\n";
     chunk_->disassemble_instruction(static_cast<size_t>(ip_ - chunk_->data_.data()));
@@ -147,12 +146,27 @@ interpret_result vm::run() {
         stack_top_[-1] = -stack_top_[-1];
         break;
       case op_return: {
-        pop().printValue();
-        std::cout << "\n";
+        auto c = pop();
+        std::cout << c.getTypeAsString() << ": (" << c.getValueAsString() << ")\n";
         return interpret_ok;
       }
     }
   }
+}
+
+void vm::freeVM() {
+  auto* obj = objsHead;
+  while (obj != nullptr) {
+    auto* next = obj->next;
+    switch (obj->type) {
+      case ObjType::STRING:
+        lox_obj_string::free_string(obj);
+        break;
+      default: break;
+    }
+    obj = next;
+  }
+  objsHead = nullptr;
 }
 
 void vm::runtime_error(const std::string_view message) {

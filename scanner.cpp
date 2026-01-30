@@ -175,14 +175,16 @@ token scanner::error_token(const char* message) const {
 }
 
 token scanner::get_string() {
+  start_++; // consume the '"'
   while (peek() != '"' && !is_at_end()) {
     if (peek() == '\n') line_++;
     advance();
   }
 
   if (is_at_end()) return error_token("Unterminated string.");
-  advance();
-  return make_token(token_string);
+  auto t = make_token(token_string);
+  advance(); // consume the '"'
+  return t;
 }
 
 token scanner::get_number() {

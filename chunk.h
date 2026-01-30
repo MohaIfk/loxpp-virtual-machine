@@ -44,7 +44,7 @@ public:
 
   // Debug
   void disassemble(const std::string& name) const;
-  [[nodiscard]] size_t disassemble_instruction(size_t offset) const;
+  size_t disassemble_instruction(size_t offset) const;
 
   static size_t simple_instruction(const std::string& name, size_t offset) ;
   [[nodiscard]] size_t constant_instruction(const std::string& name, size_t offset, bool is_long = false) const;

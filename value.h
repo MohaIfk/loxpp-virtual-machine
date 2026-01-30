@@ -3,8 +3,10 @@
 #define LOX_VALUE 1
 #include <cassert>
 #include <cstring>
+#include <cstdint>
 #include <type_traits>
 #include "common.h"
+#include "obj.h"
 
 #if defined(__GNUC__) || defined(__clang__)
 #define FORCE_INLINE inline
@@ -29,7 +31,7 @@ struct lox_value {
   uint64_t meta;
   uint64_t payload; // raw: int64, double bits, ptr, up to 8 inline bytes
   /*
-   * In right environment and conditions I expect lox_value to be:
+   * In the right environment and conditions I expect lox_value to be:
    * Size: 16 bytes
    * Alignment: 8 bytes
    * I will add a static_assert somewhere (added at the end of this file)
@@ -123,7 +125,7 @@ struct lox_value {
     return v;
   }
 
-  FORCE_INLINE static lox_value makeStr(const char* bytes, uint8_t len) {
+  FORCE_INLINE static lox_value makeStr(const char* bytes, const uint8_t len) {
     assert(len <= 8); // allow len == 0 for empty string
     // nullptr is not allowed in bytes, the behavior of memcpy(&tmp, nullptr, 0ull); is not well-defined
     // I won't add checks for that and i will make it the called responsibility
@@ -159,15 +161,15 @@ struct lox_value {
     return d;
   }
   [[nodiscard]] FORCE_INLINE double asNumber() const {
-    return isNil() ? static_cast<double>(asInt()) : asDouble();
+    return isInt() ? static_cast<double>(asInt()) : asDouble();
   }
   [[nodiscard]] FORCE_INLINE bool asBool() const { return (payload & 1ull) != 0; }
   // Oh no, another template
   template<typename T> requires std::is_pointer_v<T*>
-  FORCE_INLINE T* asObj() const {
+  [[nodiscard]] FORCE_INLINE T* asObj() const {
     return reinterpret_cast<T*>(static_cast<uintptr_t>(payload));
   }
-  FORCE_INLINE uint8_t asStr(char out[8]) const {
+  [[nodiscard]] FORCE_INLINE uint8_t asStr(char out[8]) const {
     const uint8_t l = len();
     assert(l >= 1 && l <= 8);
     std::memcpy(out, &payload, l); // copy exactly l bytes;
@@ -214,11 +216,67 @@ struct lox_value {
    * The VM must handle string concatenation as it requires allocation.
    */
   FORCE_INLINE lox_value operator+(const lox_value& o) const {
-    if (isInt() && o.isInt()) {
-      return makeInt(asInt() + o.asInt()); // int + int
-    }
-    if (isNumber() && o.isNumber()) {
-      return makeDouble(asNumber() + o.asNumber()); // double + double, int + double
+    switch (tag()) {
+      case t_int: {
+        if (o.isInt()) {
+          return makeInt(asInt() + o.asInt()); // int + int
+        }
+        if (o.isDouble()) {
+          return makeDouble(asNumber() + o.asNumber()); // int + double
+        }
+        return Undefined();
+      }
+      case t_double: {
+        if (o.isNumber()) {
+          return makeDouble(asNumber() + o.asNumber()); // double + double
+        }
+        return Undefined();
+      }
+      case t_obj: {
+        switch (asObj<lox_obj>()->type) {
+          case ObjType::STRING: {
+            if (o.isStr()) {
+              const auto str = asObj<lox_obj_string>();
+              return makeObj(lox_obj_string::concatenate(str->chars, str->len, std::bit_cast<char *>(&o.payload), o.len()));
+            }
+            if (!o.isObj()) return Undefined();
+            if (o.asObj<lox_obj>()->type == ObjType::STRING) {
+              return makeObj(*asObj<lox_obj_string>() + *o.asObj<lox_obj_string>());
+            }
+            break;
+          }
+          default: return Undefined();
+        }
+        break;
+      }
+      case t_str_inline: {
+        switch (o.tag()) {
+          case t_str_inline: {
+            const size_t t_len = len() + o.len();
+            if (t_len > 8) {
+              return makeObj(lox_obj_string::concatenate(std::bit_cast<char *>(&payload), len(), std::bit_cast<char *>(&o.payload), o.len()));
+            }
+            lox_value v{};
+            v.meta = make_meta_taglen(t_str_inline, t_len);
+            uint64_t tmp = 0;
+            std::memcpy(&tmp, &payload, len());
+            std::memcpy(std::bit_cast<char*>(&tmp) + len(), &o.payload, o.len());
+            v.payload = tmp;
+            return v;
+          }
+          case t_obj: {
+            switch (o.asObj<lox_obj>()->type) {
+              case ObjType::STRING: {
+                const auto str = o.asObj<lox_obj_string>();
+                return makeObj(lox_obj_string::concatenate(std::bit_cast<char *>(&payload), len(), str->chars, str->len));
+              }
+              default: return Undefined();
+            }
+          }
+          default: return Undefined();
+        }
+      }
+      default: return Undefined();
     }
     return Undefined();
   }
@@ -325,9 +383,6 @@ struct lox_value {
     return Undefined();
   }
 
-  // [This function is no longer used, replaced by operator==]
-  // FORCE_INLINE bool equals(const lox_value128& o) const { ... }
-
   // fast hash (simple, fast mixer)
   [[nodiscard]] FORCE_INLINE uint64_t fastHash() const {
     uint64_t a = (meta & meta_content_mask) + 0x9e3779b97f4a7c15ull;
@@ -355,20 +410,6 @@ struct lox_value {
   FORCE_INLINE void setGCMark() { meta |= flag_gc_mark; }
   FORCE_INLINE void clearGCMark() { meta &= ~flag_gc_mark; }
   [[nodiscard]] FORCE_INLINE bool isGCMark() const { return (meta & flag_gc_mark) != 0; }
-
-  // Type name for debugging
-  [[nodiscard]] FORCE_INLINE const char* typeName() const {
-    switch(tag()) {
-      case t_int: return "int";
-      case t_double: return "double";
-      case t_bool: return "bool";
-      case t_nil: return "nil";
-      case t_obj: return "object";
-      case t_str_inline: return "string";
-      case t_undef: return "undefined";
-      default: return "unknown";
-    }
-  }
 
   FORCE_INLINE void printValue() const {
     switch(tag()) {
@@ -408,7 +449,14 @@ struct lox_value {
       case t_nil:
         return "nil";
       case t_obj:
-        return "object";
+        {
+        auto a = *asObj<lox_obj>();
+          switch (a.type) {
+            case ObjType::STRING:
+              return std::string(asObj<lox_obj_string>()->view());
+            default: return "object";
+          }
+        }
       case t_str_inline:
         char buffer[8];
         if (const uint8_t len = asStr(buffer); len == 0) {
@@ -423,10 +471,50 @@ struct lox_value {
         return "unknown";
     }
   }
+
+  [[nodiscard]] FORCE_INLINE std::string getTypeAsString() const {
+    switch(tag()) {
+      case t_int:
+        return "int";
+      case t_double:
+        return "double";
+      case t_bool:
+        return "bool";
+      case t_nil:
+        return "nil";
+      case t_obj:
+        {
+        auto a = *asObj<lox_obj>();
+          switch (a.type) {
+            case ObjType::STRING:
+              return "object: string";
+            default: return "object: unknown";
+          }
+        }
+      case t_str_inline:
+        return "inline string";
+      case t_undef:
+        return "undefined";
+      default:
+        return "unknown";
+    }
+  }
+
+  [[nodiscard]] FORCE_INLINE size_t getSize() const {
+    constexpr size_t size = sizeof(lox_value);
+    if (isObj()) {
+      switch (asObj<lox_obj>()->type) {
+        case ObjType::STRING:
+          return size + asObj<lox_obj_string>()->size();
+        default: return size; // Unknown obj
+      }
+    }
+    return size;
+  }
 };
 
 // Safety checks
 static_assert(sizeof(uint64_t) == 8, "Expect 64-bit integer uint64_t"); // maybe we are on a 32-bit machine
 static_assert(sizeof(lox_value) == 16, "sizeof lox_value must be 16-bytes");
 static_assert(alignof(lox_value) == 8, "alignof lox_value must be 8-bytes");
-#endif // LOX_VALUEa
+#endif // LOX_VALUE

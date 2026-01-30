@@ -57,4 +57,5 @@ public:
   void parse_precedence(precedence precedence);
   void number();
   void literal();
+  void string();
 };

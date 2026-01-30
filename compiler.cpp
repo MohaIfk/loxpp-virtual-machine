@@ -4,6 +4,7 @@
 
 #include "chunk.h"
 #include "value.h"
+#include "obj.h"
 
 compiler::compiler() : parser_{}, compiling_chunk_(nullptr) {
     rules_[token_left_paren] = {&compiler::grouping, nullptr, prec_none};
@@ -26,7 +27,7 @@ compiler::compiler() : parser_{}, compiling_chunk_(nullptr) {
     rules_[token_less] = {nullptr, &compiler::binary, prec_comparison};
     rules_[token_less_equal] = {nullptr, &compiler::binary, prec_comparison};
     rules_[token_identifier] = {nullptr, nullptr, prec_none};
-    rules_[token_string] = {nullptr, nullptr, prec_none};
+    rules_[token_string] = {&compiler::string, nullptr, prec_none};
     rules_[token_number] = {&compiler::number, nullptr, prec_none};
     rules_[token_and] = {nullptr, nullptr, prec_none};
     rules_[token_class] = {nullptr, nullptr, prec_none};
@@ -219,5 +220,16 @@ void compiler::literal() {
     case token_false: emit_byte(op_false); break;
     case token_nil: emit_byte(op_nil); break;
     default: return;
+  }
+}
+
+void compiler::string() {
+  size_t len = parser_[0].length;
+  if (len <= 8) {
+    // Use inline string optimization for small strings
+    current_chunk_->write_constant(lox_value::makeStr(parser_[0].start, len), parser_[0].line);
+  } else {
+    // Use heap-allocated string for longer strings
+    current_chunk_->write_constant(lox_value::makeObj(lox_obj_string::allocate_string(parser_[0].start, len)), parser_[0].line);
   }
 }
